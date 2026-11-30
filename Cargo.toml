@@ -1,6 +1,6 @@
 [package]
 name = "mcpg-plugin-backend-soap"
-version = "0.1.8"
+version = "0.1.9"
 license = "BUSL-1.1"
 edition = "2024"
 description = """
@@ -44,8 +44,8 @@ mcpg-expr            = { git = "https://github.com/mcpg-dev/mcpg-expr", tag = "v
 # Unified HostHandle surface (span / metric / audit). The plugin
 # stores a `HostHandle` on `Self` and routes per-call observability
 # through it. Mirrors the http / sql backend wiring.
-mcpg-plugin-sdk      = { git = "https://github.com/mcpg-dev/mcpg-plugin-sdk", tag = "v0.1.0-rc.23", version = "=0.1.0-rc.23", features = ["static-firstparty"] }
-mcpg-plugin-host     = { git = "https://github.com/mcpg-dev/mcpg-plugin-host", tag = "v0.1.0-rc.23", version = "=0.1.0-rc.23" }
+mcpg-plugin-sdk      = { git = "https://github.com/mcpg-dev/mcpg-plugin-sdk", tag = "v0.1.0-rc.25", version = "=0.1.0-rc.25", features = ["static-firstparty"] }
+mcpg-plugin-host     = { git = "https://github.com/mcpg-dev/mcpg-plugin-host", tag = "v0.1.0-rc.25", version = "=0.1.0-rc.25" }
 async-trait    = "0.1"
 chrono         = { version = "0.4", features = ["clock"] }
 # SOAP envelope construction + response/Fault parsing. MIT-licensed,
