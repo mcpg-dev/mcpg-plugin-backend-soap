@@ -44,6 +44,7 @@ use tracing::debug;
 
 use mcpg_plugin_backend_net_core::exec;
 use mcpg_plugin_backend_net_core::runtime::{NetworkProfileRuntime, build_expr_context};
+use mcpg_plugin_backend_net_core::shown::{redact_header_values, shown_url};
 use mcpg_plugin_backend_net_core::types::{
     HttpBackendMethod, HttpRequestProfile, HttpResponseSummary, RetrySafetyContext,
 };
@@ -132,15 +133,15 @@ fn synthetic_system_identity() -> PluginIdentity {
     }
 }
 
-/// Per-call effective headers surfaced in the response envelope for
-/// operator visibility (resolved auth headers + the SOAP Content-Type +
-/// SOAPAction the plugin set per call).
+/// The request headers of the response envelope: the names of the
+/// configured ones, and the SOAP Content-Type + SOAPAction the plugin set
+/// per call.
 fn build_display_headers(
     resolved_headers: &BTreeMap<String, String>,
     content_type: &str,
     soap_action_header: Option<&str>,
 ) -> BTreeMap<String, String> {
-    let mut out = resolved_headers.clone();
+    let mut out = redact_header_values(resolved_headers);
     out.insert("Content-Type".to_owned(), content_type.to_owned());
     if let Some(action) = soap_action_header {
         out.insert("SOAPAction".to_owned(), action.to_owned());
@@ -184,7 +185,7 @@ async fn send_soap_request(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("SOAP request failed: {e}"))?;
+        .map_err(|e| format!("SOAP request failed: {}", e.without_url()))?;
     let status = resp.status().as_u16();
     let content_type_resp = resp
         .headers()
@@ -420,7 +421,6 @@ impl SoapBackendPlugin {
         backend_name: &str,
         tool_name: &str,
         soap_action: Option<&str>,
-        request_xml: Option<&str>,
         message: &str,
         label: &'static str,
         identity: Option<&PluginIdentity>,
@@ -433,14 +433,13 @@ impl SoapBackendPlugin {
             RetrySafetyContext::PotentiallyNonIdempotentJsonCall,
         );
         let endpoint = profile.net.profile().url.clone();
-        let display_headers = profile.net.profile().headers.clone();
+        let display_headers = redact_header_values(&profile.net.profile().headers);
         let envelope = build_result_envelope(
             tool_name,
             backend_name,
             profile.version,
             soap_action,
             &endpoint,
-            request_xml.unwrap_or(""),
             &display_headers,
             None,
             None,
@@ -589,7 +588,7 @@ impl BackendPlugin for SoapBackendPlugin {
 
         debug!(
             backend = %backend_name,
-            endpoint = %parsed.endpoint,
+            endpoint = %shown_url(&parsed.endpoint),
             soap_version = parsed.soap_version.as_str(),
             timeout_ms = parsed.timeout_ms,
             "registered SOAP binding profile"
@@ -726,12 +725,12 @@ impl BackendPlugin for SoapBackendPlugin {
             Some(dv) => match dv.resolve_with_credentials(&expr_ctx, nil_cred) {
                 Ok(s) => Some(s),
                 Err(e) => {
+                    tracing::warn!(tool = %tool_name, profile = backend_name, field = "soap_action", error = %e, "an expression of the configuration failed");
                     return self
                         .finish_error(
                             &profile,
                             backend_name,
                             &tool_name,
-                            None,
                             None,
                             &format!("evaluating soap_action: {e}"),
                             "invalid_spec",
@@ -754,7 +753,6 @@ impl BackendPlugin for SoapBackendPlugin {
                     backend_name,
                     &tool_name,
                     resolved_action.as_deref(),
-                    None,
                     &format!("soap_action: {e}"),
                     "invalid_spec",
                     identity.as_ref(),
@@ -770,13 +768,13 @@ impl BackendPlugin for SoapBackendPlugin {
         {
             Ok(s) => s,
             Err(e) => {
+                tracing::warn!(tool = %tool_name, profile = backend_name, field = "body_template", error = %e, "an expression of the configuration failed");
                 return self
                     .finish_error(
                         &profile,
                         backend_name,
                         &tool_name,
                         resolved_action.as_deref(),
-                        None,
                         &format!("evaluating body_template: {e}"),
                         "invalid_spec",
                         identity.as_ref(),
@@ -791,13 +789,13 @@ impl BackendPlugin for SoapBackendPlugin {
             Some(dv) => match dv.resolve_with_credentials(&body_ctx, nil_cred) {
                 Ok(s) => Some(s),
                 Err(e) => {
+                    tracing::warn!(tool = %tool_name, profile = backend_name, field = "header_template", error = %e, "an expression of the configuration failed");
                     return self
                         .finish_error(
                             &profile,
                             backend_name,
                             &tool_name,
                             resolved_action.as_deref(),
-                            None,
                             &format!("evaluating header_template: {e}"),
                             "invalid_spec",
                             identity.as_ref(),
@@ -832,7 +830,6 @@ impl BackendPlugin for SoapBackendPlugin {
                         backend_name,
                         &tool_name,
                         resolved_action.as_deref(),
-                        Some(&request_xml),
                         &res_err,
                         host_outcome_label_for_transport_error(&res_err),
                         identity.as_ref(),
@@ -856,7 +853,7 @@ impl BackendPlugin for SoapBackendPlugin {
             &content_type,
             soap_action_header.as_deref(),
             &trace_headers,
-            request_xml.clone(),
+            request_xml,
             profile.net.profile().max_response_bytes,
         )
         .await;
@@ -875,7 +872,6 @@ impl BackendPlugin for SoapBackendPlugin {
                     profile.version,
                     resolved_action.as_deref(),
                     &resolved.resolved_url,
-                    &request_xml,
                     &display_headers,
                     None,
                     None,
@@ -909,7 +905,6 @@ impl BackendPlugin for SoapBackendPlugin {
             profile.version,
             resolved_action.as_deref(),
             &resolved.resolved_url,
-            &request_xml,
             &display_headers,
             Some(&summary),
             classified.response_json.as_ref(),

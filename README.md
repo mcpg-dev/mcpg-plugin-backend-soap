@@ -120,7 +120,8 @@ Later steps read this step's structured output via
   "profile": "GetWeather",
   "soapVersion": "1.1",
   "soapAction": "http://weather.example.com/GetWeather",
-  "request":  { "endpoint": "...", "xml": "<soap:Envelope>…", "headers": { … } },
+  "request":  { "endpoint": "https://weather.example.com/[redacted]", "xml": "[redacted]",
+                "headers": { "Authorization": "[redacted]", "Content-Type": "…" } },
   "response": { "statusCode": 200, "contentType": "text/xml", "xml": "…",
                 "bodyTruncated": false, "json": { … }, "jsonParseError": null },
   "fault": null,                 // or { code, reason, node, role, detail, subcodes }
@@ -129,6 +130,10 @@ Later steps read this step's structured output via
   "error": null
 }
 ```
+
+The caller sees the scheme and host of the endpoint and the names of the
+configured headers. The path, the query values, the header values and the XML
+of the request are withheld, because they can hold a secret.
 
 ## Security
 

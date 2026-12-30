@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use mcpg_plugin_backend_net_core::shown::{REDACTED, shown_url};
 use serde_json::{Value, json};
 
 pub use mcpg_plugin_backend_net_core::retry::{
@@ -103,11 +104,10 @@ fn fault_to_json(fault: &SoapFault) -> Value {
 }
 
 /// Build the SOAP structured-content envelope returned as the
-/// `BackendResponse.payload`. `request_xml` is the rendered request
-/// envelope; `request_headers` carries the per-call effective headers
-/// (incl. the resolved Content-Type / SOAPAction) for operator
-/// visibility. A non-null `downstream_error` drives `is_error` at the
-/// gateway.
+/// `BackendResponse.payload`. `request_headers` carries the names of the
+/// per-call headers, with the values that the plugin itself makes
+/// (Content-Type / SOAPAction). A non-null `downstream_error` drives
+/// `is_error` at the gateway.
 #[allow(clippy::too_many_arguments)]
 pub fn build_result_envelope(
     tool_name: &str,
@@ -115,7 +115,6 @@ pub fn build_result_envelope(
     version: SoapVersion,
     soap_action: Option<&str>,
     endpoint: &str,
-    request_xml: &str,
     request_headers: &BTreeMap<String, String>,
     response: Option<&HttpResponseSummary>,
     response_json: Option<&Value>,
@@ -131,8 +130,9 @@ pub fn build_result_envelope(
         "soapVersion": version.as_str(),
         "soapAction": soap_action,
         "request": {
-            "endpoint": endpoint,
-            "xml": request_xml,
+            "endpoint": shown_url(endpoint),
+            // The templates can hold a password next to the caller's values.
+            "xml": REDACTED,
             "headers": request_headers,
         },
         "response": response.map(|r| json!({
@@ -193,8 +193,7 @@ mod tests {
             "weather",
             SoapVersion::V11,
             Some("urn:GetWeather"),
-            "https://svc/weather",
-            "<soap:Envelope/>",
+            "https://user:in-the-address@svc/in-the-address?key=in-the-address",
             &BTreeMap::new(),
             None,
             None,
@@ -204,6 +203,8 @@ mod tests {
             std::slice::from_ref(&dse),
             None,
         );
+        assert!(!env.to_string().contains("in-the-address"), "{env}");
+        assert_eq!(env["request"]["xml"], json!("[redacted]"));
         assert_eq!(env["soapVersion"], json!("1.1"));
         assert_eq!(env["fault"]["code"], json!("soap:Server"));
         assert!(!env["downstreamError"].is_null());
